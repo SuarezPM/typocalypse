@@ -1,0 +1,118 @@
+-- The distance is the least number of edits: that many are enough, and fewer never are.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], eqb, false, inl, inr, length, min, refl, true, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, subst, sym
+from Rattle.levenshtein.specs use Becomes, Edit, distance
+
+-- ---- That many are enough
+
+keep_edit : (z : ℕ) {a b : List ℕ} → Edit a b → Edit (z ∷ a) (z ∷ b)
+keep_edit z (front, back, x, y, inl (p, q)) = (z ∷ front, back, x, y, inl (ap (λ l. z ∷ l) p, ap (λ l. z ∷ l) q))
+keep_edit z (front, back, x, y, inr (inl (p, q))) =
+    (z ∷ front, back, x, y, inr (inl (ap (λ l. z ∷ l) p, ap (λ l. z ∷ l) q)))
+keep_edit z (front, back, x, y, inr (inr (p, q))) =
+    (z ∷ front, back, x, y, inr (inr (ap (λ l. z ∷ l) p, ap (λ l. z ∷ l) q)))
+
+keep : (z n : ℕ) {a b : List ℕ} → Becomes n a b → Becomes n (z ∷ a) (z ∷ b)
+keep z zero same = ap (λ l. z ∷ l) same
+keep z (suc n) (next, edit, more) = (z ∷ next, keep_edit z edit, keep z n more)
+
+put_all : (b : List ℕ) → Becomes (length b) [] b
+put_all [] = refl
+put_all (y ∷ b) = ([ y ], ([], [], y, y, inl (refl, refl)), keep y (length b) (put_all b))
+
+leave_all : (a : List ℕ) → Becomes (length a) a []
+leave_all [] = refl
+leave_all (x ∷ a) = (a, ([], a, x, x, inr (inl (refl, refl))), leave_all a)
+
+least_of : (P : ℕ → Type 0) (i j k : ℕ) → P i → P j → P k → P (min i (min j k))
+least_of P i j k p q r =
+    let cases : (min i (min j k) ≡ i) ⊎ ((min i (min j k) ≡ j) ⊎ (min i (min j k) ≡ k)) = omega in
+    elim cases [
+      | inl e ↦ subst P (sym e) p
+      | inr rest ↦ elim rest [ inl e ↦ subst P (sym e) q | inr e ↦ subst P (sym e) r ]
+    ]
+
+pub enough : (a b : List ℕ) → Becomes (distance a b) a b
+enough [] b = put_all b
+enough (x ∷ a) [] = leave_all (x ∷ a)
+enough (x ∷ a) (y ∷ b) = split (enough a b) (enough a (y ∷ b)) (enough (x ∷ a) b) (eqb x y) refl
+  where
+    split : Becomes (distance a b) a b → Becomes (distance a (y ∷ b)) a (y ∷ b)
+        → Becomes (distance (x ∷ a) b) (x ∷ a) b → (e : Bool) → eqb x y ≡ e → Becomes (distance (x ∷ a) (y ∷ b)) (x ∷ a) (y ∷ b)
+    split both left right true same = 
+        let alike : x ≡ y = grind only (same) in
+        rw same (subst (λ z. Becomes (distance a b) (x ∷ a) (z ∷ b)) alike (keep x (distance a b) both))
+    split both left right false apart = 
+        let least = min (distance a b) (min (distance a (y ∷ b)) (distance (x ∷ a) b)) in
+        let one : suc least ≡ 1 + least = omega in
+        rw apart
+          (subst (λ n. Becomes n (x ∷ a) (y ∷ b)) one
+            (least_of (λ n. Becomes (suc n) (x ∷ a) (y ∷ b)) (distance a b) (distance a (y ∷ b)) (distance (x ∷ a) b)
+              (y ∷ a, ([], a, x, y, inr (inr (refl, refl))), keep y (distance a b) both)
+              (a, ([], a, x, x, inr (inl (refl, refl))), left)
+              (y ∷ x ∷ a, ([], x ∷ a, y, y, inl (refl, refl)), keep y (distance (x ∷ a) b) right)))
+
+-- ---- Fewer never are
+
+pub same_way : (a b : List ℕ) → distance a b ≡ distance b a
+same_way [] [] = refl
+same_way [] (y ∷ b) = refl
+same_way (x ∷ a) [] = refl
+same_way (x ∷ a) (y ∷ b) = grind (same_way a b, same_way a (y ∷ b), same_way (x ∷ a) b)
+
+at_nil : (a : List ℕ) → distance a [] ≡ length a
+at_nil [] = refl
+at_nil (x ∷ a) = refl
+
+-- A character more in front of a text costs at most one edit more, if one more in front of the other saves at most one.
+one_more : (x : ℕ) (a b : List ℕ) → ((c : List ℕ) (w : ℕ) → distance a c ≤ 1 + distance a (w ∷ c))
+    → distance (x ∷ a) b ≤ 1 + distance a b
+one_more x a [] _ = grind (at_nil a)
+one_more x a (w ∷ b) saves = grind (saves b w)
+
+saves_right : (a b : List ℕ) (w : ℕ) → distance a b ≤ 1 + distance a (w ∷ b)
+saves_right [] b w = omega
+saves_right (x ∷ a) b w = grind (saves_right a b w, one_more x a b (saves_right a))
+
+costs_left : (x : ℕ) (a b : List ℕ) → distance (x ∷ a) b ≤ 1 + distance a b
+costs_left x a b = one_more x a b (saves_right a)
+
+saves_left : (x : ℕ) (a b : List ℕ) → distance a b ≤ 1 + distance (x ∷ a) b
+saves_left x a b = rw (same_way a b, same_way (x ∷ a) b) (saves_right b a x)
+
+costs_right : (a b : List ℕ) (w : ℕ) → distance a (w ∷ b) ≤ 1 + distance a b
+costs_right a b w = rw (same_way a (w ∷ b), same_way a b) (costs_left w b a)
+
+other_first : (x y : ℕ) (a b : List ℕ) → distance (x ∷ a) b ≤ 1 + distance (y ∷ a) b
+other_first x y a [] = omega
+other_first x y a (w ∷ b) =
+    grind (other_first x y a b, saves_right a b w, saves_left y a b, costs_left x a b)
+
+-- The same character in front of both keeps the bound of one edit.
+behind_same : (z : ℕ) (a b : List ℕ) → ((c : List ℕ) → distance a c ≤ 1 + distance b c)
+    → (c : List ℕ) → distance (z ∷ a) c ≤ 1 + distance (z ∷ b) c
+behind_same z a b near [] = grind (near [], at_nil a, at_nil b)
+behind_same z a b near (w ∷ c) = grind (near c, near (w ∷ c), behind_same z a b near c)
+
+behind : (front a b : List ℕ) → ((c : List ℕ) → distance a c ≤ 1 + distance b c)
+    → (c : List ℕ) → distance (front ++ a) c ≤ 1 + distance (front ++ b) c
+behind [] a b near c = near c
+behind (z ∷ front) a b near c = behind_same z (front ++ a) (front ++ b) (behind front a b near) c
+
+one_edit : {a b : List ℕ} → Edit a b → (c : List ℕ) → distance a c ≤ 1 + distance b c
+one_edit (front, back, x, y, inl (p, q)) c =
+    rw (p, q) (behind front back (x ∷ back) (saves_left x back) c)
+one_edit (front, back, x, y, inr (inl (p, q))) c =
+    rw (p, q) (behind front (x ∷ back) back (costs_left x back) c)
+one_edit (front, back, x, y, inr (inr (p, q))) c =
+    rw (p, q) (behind front (x ∷ back) (y ∷ back) (other_first x y back) c)
+
+to_itself : (a : List ℕ) → distance a a ≡ 0
+to_itself [] = refl
+to_itself (x ∷ a) = grind (to_itself a)
+
+pub never_fewer : (n : ℕ) (a b : List ℕ) → Becomes n a b → distance a b ≤ n
+never_fewer zero a b same = rw same (omega (to_itself b))
+never_fewer (suc n) a b (next, edit, more) = omega (one_edit edit b, never_fewer n next b more)

@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.csv.crate.given use needs_quotes-given, put_field-given, put_record-given, read-given, all_rows-given
+from Rattle.csv.specs use doubled, fields, go, is_special, more_fields, rows
+from Rattle.csv.types use Record
+from RattleGenerated.Prelude use [], cond, length, ◌++◌, ◌+◌, ◌≡◌, ◌∷◌
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-byte = λ now.
+    (now.at + length now.byte-iterator ≡ length now.text.now)
+      × (go now.comma now.place now.at now.opened now.records now.record now.field now.byte-iterator
+          ≡ go now.comma Record 0 0 [] [] [] now.text.now);
+}
+
+abbrev pub needs_quotes {𝓁} : needs_quotes-given {𝓁, _}
+needs_quotes = record {
+  loop-byte = λ now. is_special now.comma now.field.now ≡ is_special now.comma now.byte-iterator;
+}
+
+abbrev pub put_field {𝓁} : put_field-given {𝓁, _}
+put_field = record {
+  loop-byte = λ now.
+    now.out.old ++ doubled now.byte-iterator ≡ now.args.out.old ++ [ 34 ] ++ doubled now.field.now;
+  loop-byte-else-needs_quotes = λ now. now.out.old ++ now.byte-iterator ≡ now.args.out.old ++ now.field.now;
+}
+
+abbrev pub put_record {𝓁} : put_record-given {𝓁, _}
+put_record = record {
+  loop-field = λ now.
+    now.out.old ++ cond now.first (fields now.comma now.field-iterator) (more_fields now.comma now.field-iterator)
+      ≡ now.args.out.old ++ fields now.comma now.record.now;
+}
+
+abbrev pub all_rows {𝓁} : all_rows-given {𝓁, _}
+all_rows = record {
+  loop-record = λ now. now.out ++ rows now.comma now.record-iterator ≡ rows now.comma now.records.now;
+}

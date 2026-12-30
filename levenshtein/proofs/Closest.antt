@@ -1,0 +1,93 @@
+-- What the search finds is the first of the least distances.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], false, inl, inr, length, refl, true, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use sym, ◌∙◌
+from native.List use length-append
+from Rattle.levenshtein.specs use IsClosest, closest, closest_from, is_closer
+
+abbrev Good : ℕ → Option ℕ → ℕ → List ℕ → Type 0
+Good limit None _ before = (j d : ℕ) → get_elem? before j ≡ Some d → limit < d
+Good limit (Some i) least before =
+    (get_elem? before i ≡ Some least) × (least ≤ limit)
+      × ((j d : ℕ) → get_elem? before j ≡ Some d → (least ≤ d) × (j < i → least < d))
+
+-- What is known of a list with one more distance at its end.
+at_more : (before : List ℕ) (e j d : ℕ) → get_elem? (before ++ [ e ]) j ≡ Some d
+    → (get_elem? before j ≡ Some d × j < length before) ⊎ ((j ≡ length before) × (d ≡ e))
+at_more [] e zero d here = inr (refl, cc)
+at_more [] e (suc j) d here = absurd cc
+at_more (b ∷ before) e zero d here = inl (here, omega)
+at_more (b ∷ before) e (suc j) d here =
+    elim (at_more before e j d here) [ inl (p, q) ↦ inl (p, omega) | inr (p, q) ↦ inr (omega, q) ]
+
+last_is : (before : List ℕ) (e : ℕ) → get_elem? (before ++ [ e ]) (length before) ≡ Some e
+last_is [] e = refl
+last_is (b ∷ before) e = last_is before e
+
+still : (before : List ℕ) (e i : ℕ) {d : ℕ} → get_elem? before i ≡ Some d → get_elem? (before ++ [ e ]) i ≡ Some d
+still before e i here = at_front before [ e ] i (at_bound before i here) ∙ here
+
+taken : (limit least : ℕ) (found : Option ℕ) (before : List ℕ) (e : ℕ) → Good limit found least before
+    → is_closer limit found least e ≡ true → Good limit (Some (length before)) e (before ++ [ e ])
+taken limit least None before e good closer =
+    (last_is before e, grind only (closer), λ j d here.
+      elim (at_more before e j d here) [
+        | inl (old, _) ↦ let above : limit < d = good j d old in let low : e ≤ limit = grind only (closer) in (omega, λ earlier. omega)
+        | inr (at, same) ↦ (omega, λ earlier. omega)
+      ])
+taken limit least (Some i) before e (is, low, all) closer =
+    let less : e < least = grind only (closer) in
+    (last_is before e, omega, λ j d here.
+      elim (at_more before e j d here) [
+        | inl (old, _) ↦ let above : least ≤ d = (all j d old).0 in (omega, λ earlier. omega)
+        | inr (at, same) ↦ (omega, λ earlier. omega)
+      ])
+
+passed : (limit least : ℕ) (found : Option ℕ) (before : List ℕ) (e : ℕ) → Good limit found least before
+    → is_closer limit found least e ≡ false → Good limit found least (before ++ [ e ])
+passed limit least None before e good far = λ j d here.
+    elim (at_more before e j d here) [
+      | inl (old, _) ↦ good j d old
+      | inr (_, same) ↦ let above : limit < e = grind only (far) in omega
+    ]
+passed limit least (Some i) before e (is, low, all) far =
+    let above : least ≤ e = grind only (far) in
+    let inside : i < length before = at_bound before i is in
+    (still before e i is, low, λ j d here.
+      elim (at_more before e j d here) [
+        | inl (old, _) ↦ all j d old
+        | inr (at, same) ↦ (omega, λ earlier. absurd omega)
+      ])
+
+ends_good : (limit least : ℕ) (found : Option ℕ) (all : List ℕ) → Good limit found least all → IsClosest limit all found
+ends_good limit least None all good = good
+ends_good limit least (Some i) all good = (least, good.0, good.1, good.2)
+
+from_good : (limit least at : ℕ) (found : Option ℕ) (before rest : List ℕ) → at ≡ length before
+    → Good limit found least before → IsClosest limit (before ++ rest) (closest_from limit at found least rest)
+from_good limit least at found before [] _ good =
+    rw (append-nil before) (ends_good limit least found before good)
+from_good limit least at found before (d ∷ rest) count good = split (is_closer limit found least d) refl
+    (λ new good'. from_good limit new.1 (at + 1) new.0 (before ++ [ d ]) rest
+      (omega (count, length-append before [ d ])) good')
+  where
+    split : (closer : Bool) → is_closer limit found least d ≡ closer
+        → ((new : Option ℕ × ℕ) → Good limit new.0 new.1 (before ++ [ d ])
+            → IsClosest limit ((before ++ [ d ]) ++ rest) (closest_from limit (at + 1) new.0 new.1 rest))
+        → IsClosest limit (before ++ d ∷ rest) (closest_from limit at found least (d ∷ rest))
+    split true yes' later =
+        rw (yes', sym (append_assoc before [ d ] rest))
+          (later (Some at, d) (rw count (taken limit least found before d good yes')))
+    split false no' later =
+        rw (no', sym (append_assoc before [ d ] rest))
+          (later (found, least) (passed limit least found before d good no'))
+
+pub is_closest : (limit : ℕ) (all : List ℕ) → IsClosest limit all (closest limit all)
+is_closest limit all = from_good limit 0 0 None [] all refl (λ j d here. absurd (nothing j d here))
+  where
+    nothing : (j d : ℕ) → get_elem? {A = ℕ} [] j ≡ Some d → ⊥
+    nothing j d here = cc

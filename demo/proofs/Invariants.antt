@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.typocalypse.crate.given use suggestions-given
+from Rattle.typocalypse.specs use rows
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub suggestions {𝓁} : suggestions-given {𝓁, _}
+suggestions = record {
+  loop-word = λ now.
+    now.rows ++ rows now.args.limit now.args.choices.now now.word-iterator
+      ≡ rows now.args.limit now.args.choices.now now.args.words.now;
+}

@@ -1,0 +1,55 @@
+//! Reads words that were typed wrongly and writes, as CSV, which known word each of them is closest to.
+#![targets("x86_64-linux")]
+
+mod tests;
+
+use csv::Separator;
+
+ghost { from Rattle.csv.specs use read as read_csv };
+ghost { from Rattle.csv.types use Comma };
+
+/// One row for each word: the word, and the closest choice within `limit` edits or an empty field.
+#[total]
+fn suggestions(words: &[&str], choices: &[&str], limit: usize) -> Vec<Vec<Vec<u8>>>
+    ensures { result ≡ specs.rows limit choices.now words.now }
+{
+    let mut rows = Vec::new();
+    for word in words {
+        let mut row = Vec::new();
+        row.push(word.as_bytes().to_vec());
+        row.push(match levenshtein::closest(word, choices, limit) {
+            Some(i) => choices[i].as_bytes().to_vec(),
+            None => Vec::new(),
+        });
+        rows.push(row);
+    }
+    rows
+}
+
+/// The same rows as a text, which reads back as exactly those rows whatever the words contain.
+#[total]
+fn report(words: &[&str], choices: &[&str], limit: usize) -> Vec<u8>
+    ensures { read_csv Comma result ≡ Ok (specs.rows limit choices.now words.now) }
+{
+    csv::write(&suggestions(words, choices, limit), Separator::Comma)
+}
+
+#[unconfined]
+fn main() {
+    let choices = ["build", "check", "prove", "test", "fmt", "say \"hi\", twice"];
+    let words = ["biuld", "chekc", "porve", "tset", "", "publish", "say \"hi\" twice", "größe"];
+    let text = report(&words, &choices, 2);
+    print!("{}", String::from_utf8_lossy(&text));
+    match csv::read(&text, Separator::Comma) {
+        Ok(rows) => {
+            let mut without = 0u32;
+            for row in &rows {
+                if row.len() == 2 && row[1].is_empty() && without < 99 {
+                    without += 1;
+                }
+            }
+            println!("{} rows read back, {} without a suggestion", rows.len(), without);
+        }
+        Err(e) => println!("{:?}", e),
+    }
+}

@@ -1,0 +1,65 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.typocalypse.crate.needs use
+    report-returns-goal, suggestions-in_bounds-choices-goal, suggestions-loop-word-preserved-goal
+from Rattle.typocalypse.specs use rows, suggestion, text_at
+from Rattle.levenshtein.specs use IsClosest, distances
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use None, Option, Some, [], inl, inr, length, true, List, ℕ, ◌<◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+from Rattle.csv.specs use each_has_a_field
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from std.Path use refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- A place among the distances is a place among the choices.
+pub place_of : (word : List ℕ) (choices : List (RefValue (List ℕ))) (i d : ℕ)
+    → get_elem? (distances word choices) i ≡ Some d → i < length choices
+place_of word [] i d h = grind (h)
+place_of word (c ∷ rest) zero d h = grind
+place_of word (c ∷ rest) (suc i) d h = omega (place_of word rest i d (grind (h)))
+
+pub text_there : (choices : List (RefValue (List ℕ))) (i : ℕ) (v : RefValue (List ℕ))
+    → get_elem? choices i ≡ Some v → text_at choices i ≡ v.now
+text_there [] i v h = grind (h)
+text_there (c ∷ rest) zero v h = grind (h)
+text_there (c ∷ rest) (suc i) v h = text_there rest i v (grind (h))
+
+-- Each row has a field, so the reader gives the rows back.
+pub rows_have_fields : (limit : ℕ) (choices words : List (RefValue (List ℕ)))
+    → each_has_a_field (rows limit choices words) ≡ true
+rows_have_fields limit choices [] = refl
+rows_have_fields limit choices (w ∷ rest) = rows_have_fields limit choices rest
+
+pub suggestions-in_bounds-choices {𝓁} : suggestions-in_bounds-choices-goal {𝓁}
+suggestions-in_bounds-choices known =
+    let found = subst (IsClosest known.args.limit _) known.in-Some-closest.is known.closest.ensures.is_closest in
+    place_of _ known.args.choices.now _ found.0 found.1
+
+pub report-returns {𝓁} : report-returns-goal {𝓁}
+report-returns known =
+    let kept = known.deref.ensures.value in
+    let same = known.suggestions.ensures.value in
+    grind (kept, same, known.write.ensures.reads_back,
+      rows_have_fields known.args.limit known.args.choices.now known.args.words.now)
+
+pub suggestions-loop-word-preserved {𝓁} : suggestions-loop-word-preserved-goal {𝓁}
+suggestions-loop-word-preserved known =
+    let word = known.in-Some.field-0.now in
+    let choices = known.args.choices.now in
+    let second : known.match-closest.value ≡ suggestion choices known.closest.result =
+      elim known.match-closest.branch [
+        | inl way ↦
+            let there = text_there choices _ _ way.element-choices.is in
+            grind (way.value-is, way.in-Some-closest.is, there, way.as_bytes-in-Some.ensures.same,
+              equal_clones _ way.to_vec-in-Some.result way.to_vec-in-Some.ensures.value)
+        | inr way ↦ grind (way.value-is, way.in-None.is, way.new.ensures.value)
+      ] in
+    grind (append_assoc, second, known.closest.ensures.value, known.loop-word.invariant, known.next.ensures.value,
+      known.in-Some.is, known.new-row.ensures.value, known.as_bytes.ensures.same, equal_clones _ known.to_vec.result known.to_vec.ensures.value,
+      known.push.ensures.value, known.push-2.ensures.value, known.push-3.ensures.value)

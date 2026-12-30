@@ -1,0 +1,14 @@
+{
+  "name": "typocalypse",
+  "version": "0.1.0",
+  "crates": {
+    "typocalypse": {
+      "path": "demo",
+      "deps": ["std", "csv", "levenshtein"]
+    }
+  },
+  "packages": {
+    "csv": { "version": "0.1.1", "path": "csv" },
+    "levenshtein": { "version": "0.1.1", "path": "levenshtein" }
+  }
+}

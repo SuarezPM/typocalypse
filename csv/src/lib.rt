@@ -1,0 +1,212 @@
+//! CSV text by RFC 4180: read into records of fields, and written from them.
+#![targets("x86_64-linux")]
+#![total]
+
+use std::mem;
+
+/// What stands between two fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Separator {
+    Comma,
+    Semicolon,
+    Tab,
+    Pipe,
+}
+
+/// Why a text is not CSV, and the place of the fault as an index into its bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// A quote inside a field that does not start with one.
+    QuoteInField(usize),
+    /// Something other than a separator or the end of the line after a closing quote.
+    TextAfterQuote(usize),
+    /// The quote that opens a field and is never closed.
+    QuoteNotClosed(usize),
+}
+
+/// Where in the text the reader is.
+#[derive(Clone, Copy)]
+enum Place {
+    /// At the start of a record.
+    Record,
+    /// At the start of a field that is not the first one.
+    Field,
+    /// In a field without quotes.
+    Plain,
+    /// In a field with quotes.
+    Quoted,
+    /// After a quote in a field with quotes: the end of the field or half of a doubled quote.
+    Quote,
+    /// After a carriage return that ended a record.
+    Return,
+}
+
+fn ends_return(place: Place) -> bool
+    ensures { result ≡ specs.is_return place }
+{
+    match place {
+        Place::Return => true,
+        _ => false,
+    }
+}
+
+fn byte_of(separator: Separator) -> u8
+    ensures { result ≡ specs.byte_of separator }
+{
+    match separator {
+        Separator::Comma => 44,
+        Separator::Semicolon => 59,
+        Separator::Tab => 9,
+        Separator::Pipe => 124,
+    }
+}
+
+/// The records of a CSV text, each a list of fields.
+///
+/// A record ends with CR LF, CR, LF or the end of the text. A text without a byte has no record, and an empty line
+/// is a record with one empty field, as in the RFC.
+pub fn read(text: &[u8], separator: Separator) -> Result<Vec<Vec<Vec<u8>>>, Error>
+    ensures { result ≡ specs.read separator text.now }
+{
+    let comma = byte_of(separator);
+    let mut records: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut record: Vec<Vec<u8>> = Vec::new();
+    let mut field: Vec<u8> = Vec::new();
+    let mut place = Place::Record;
+    let mut opened = 0;
+    let mut at = 0;
+    for &byte in text {
+        match place {
+            Place::Quoted => {
+                if byte == 34 {
+                    place = Place::Quote;
+                } else {
+                    field.push(byte);
+                }
+            }
+            Place::Quote => {
+                if byte == 34 {
+                    field.push(34);
+                    place = Place::Quoted;
+                } else if byte == comma {
+                    record.push(mem::replace(&mut field, Vec::new()));
+                    place = Place::Field;
+                } else if byte == 13 || byte == 10 {
+                    record.push(mem::replace(&mut field, Vec::new()));
+                    records.push(mem::replace(&mut record, Vec::new()));
+                    place = if byte == 13 {
+                        Place::Return
+                    } else {
+                        Place::Record
+                    };
+                } else {
+                    return Err(Error::TextAfterQuote(at));
+                }
+            }
+            _ => {
+                if byte == 34 {
+                    if let Place::Plain = place {
+                        return Err(Error::QuoteInField(at));
+                    }
+                    opened = at;
+                    place = Place::Quoted;
+                } else if byte == comma {
+                    record.push(mem::replace(&mut field, Vec::new()));
+                    place = Place::Field;
+                } else if byte == 10 && ends_return(place) {
+                    place = Place::Record;
+                } else if byte == 13 || byte == 10 {
+                    record.push(mem::replace(&mut field, Vec::new()));
+                    records.push(mem::replace(&mut record, Vec::new()));
+                    place = if byte == 13 {
+                        Place::Return
+                    } else {
+                        Place::Record
+                    };
+                } else {
+                    field.push(byte);
+                    place = Place::Plain;
+                }
+            }
+        }
+        at += 1;
+    }
+    match place {
+        Place::Record | Place::Return => {}
+        Place::Quoted => return Err(Error::QuoteNotClosed(opened)),
+        _ => {
+            record.push(field);
+            records.push(record);
+        }
+    }
+    Ok(records)
+}
+
+/// Whether a field needs quotes: it has a separator, a quote or the end of a line.
+fn needs_quotes(field: &[u8], comma: u8) -> bool
+    ensures { result ≡ specs.is_special comma field.now }
+{
+    for &byte in field {
+        if byte == comma || byte == 34 || byte == 13 || byte == 10 {
+            return true;
+        }
+    }
+    false
+}
+
+fn put_field(out: &mut Vec<u8>, field: &[u8], comma: u8)
+    ensures { out.new ≡ out.old ++ specs.field comma field.now }
+{
+    if needs_quotes(field, comma) {
+        out.push(34);
+        for &byte in field {
+            if byte == 34 {
+                out.push(34);
+            }
+            out.push(byte);
+        }
+        out.push(34);
+    } else {
+        for &byte in field {
+            out.push(byte);
+        }
+    }
+}
+
+fn put_record(out: &mut Vec<u8>, record: &[Vec<u8>], comma: u8)
+    ensures { out.new ≡ out.old ++ specs.row comma record.now }
+{
+    let mut first = true;
+    for field in record {
+        if first {
+            first = false;
+        } else {
+            out.push(comma);
+        }
+        put_field(out, field, comma);
+    }
+    out.push(13);
+    out.push(10);
+}
+
+fn all_rows(records: &[Vec<Vec<u8>>], comma: u8) -> Vec<u8>
+    ensures { result ≡ specs.rows comma records.now }
+{
+    let mut out = Vec::new();
+    for record in records {
+        put_record(&mut out, record, comma);
+    }
+    out
+}
+
+/// The CSV text of the records. Each record ends with CR LF, and a field has quotes if it needs them.
+///
+/// `read` gives the same records back, as long as each has a field.
+pub fn write(records: &[Vec<Vec<u8>>], separator: Separator) -> Vec<u8>
+    ensures { result ≡ specs.write separator records.now }
+    ensures reads_back {
+        specs.each_has_a_field records.now ≡ true → specs.read separator result ≡ Ok records.now
+    }
+{
+    all_rows(records, byte_of(separator))
+}

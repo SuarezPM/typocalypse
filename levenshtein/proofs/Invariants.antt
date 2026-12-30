@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.levenshtein.crate.given use between-given, first_row-given, next_row-given, search-given
+from Rattle.levenshtein.specs use closest_from, distance, distances, mixed, row
+from RattleGenerated.Prelude use None, [], drop, length, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
+
+abbrev pub first_row {𝓁} : first_row-given {𝓁, _}
+first_row = record {
+  loop-row = λ now.
+    (now.left ≡ length now.iterator) × (now.row ++ row [] now.iterator ≡ row [] now.other.now);
+}
+
+abbrev pub next_row {𝓁} : next_row-given {𝓁, _}
+next_row = record {
+  loop-at = λ now.
+    (now.at ≤ length now.other.now)
+      × (now.row.old ≡ mixed now.first now.rest.now now.other.now now.at)
+      × (now.right ≡ distance (now.first ∷ now.rest.now) (drop now.at now.other.now))
+      × (now.diagonal ≡ distance now.rest.now (drop now.at now.other.now));
+  loop-at-measure = λ now. now.at;
+}
+
+abbrev pub between {𝓁} : between-given {𝓁, _}
+between = record {
+  loop-at = λ now. (now.at ≤ length now.one.now) × (now.row ≡ row (drop now.at now.one.now) now.other.now);
+  loop-at-measure = λ now. now.at;
+}
+
+abbrev pub search {𝓁} : search-given {𝓁, _}
+search = record {
+  loop-choice = λ now.
+    (now.at + length now.choice-iterator ≡ length now.choices.now)
+      × (closest_from now.limit now.at now.found now.least (distances now.word.now now.choice-iterator)
+          ≡ closest_from now.limit 0 None 0 (distances now.word.now now.choices.now));
+}

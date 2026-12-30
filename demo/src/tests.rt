@@ -1,0 +1,22 @@
+use super::{report, suggestions};
+
+#[test]
+fn a_swap_of_two_letters_is_two_edits() {
+    assert_eq!(suggestions(&["tset"], &["test"], 2)[0][1], b"test".to_vec());
+    assert!(suggestions(&["tset"], &["test"], 1)[0][1].is_empty());
+}
+
+#[test]
+fn the_first_of_two_equally_close_words_wins() {
+    assert_eq!(report(&["cat"], &["bat", "hat"], 1), b"cat,bat\r\n".to_vec());
+}
+
+#[test]
+fn separators_and_quotes_survive() {
+    assert_eq!(report(&["a,b"], &["a\"b"], 1), b"\"a,b\",\"a\"\"b\"\r\n".to_vec());
+}
+
+#[test]
+fn no_words_give_an_empty_text() {
+    assert!(report(&[], &["x"], 9).is_empty());
+}

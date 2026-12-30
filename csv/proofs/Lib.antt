@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Examples
+pub mod ReadsBack
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.csv.crate.needs use write-returns-clause-reads_back-goal
+from Rattle.csv.crate.proofs.ReadsBack use reads_back
+from Rattle.csv.specs use write
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub write-returns-clause-reads_back {𝓁} : write-returns-clause-reads_back-goal {𝓁}
+write-returns-clause-reads_back known full =
+    rw known.all_rows.ensures.value
+      (rw known.byte_of.ensures.value (reads_back known.args.separator known.args.records.now full))

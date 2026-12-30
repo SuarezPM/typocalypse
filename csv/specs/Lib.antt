@@ -1,0 +1,135 @@
+from RattleGenerated.Prelude use
+    Bool, Err, List, Ok, Result, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌||◌, ◌∷◌
+from Rattle.csv.types use
+    Comma, Error, Field, Pipe, Place, Plain, Quote, QuoteInField, QuoteNotClosed, Quoted, Record, Return, Semicolon,
+    Separator, Tab, TextAfterQuote
+
+abbrev pub byte_of : Separator → ℕ
+byte_of Comma = 44
+byte_of Semicolon = 59
+byte_of Tab = 9
+byte_of Pipe = 124
+
+abbrev pub is_return : Place → Bool
+is_return Return = true
+is_return Record = false
+is_return Field = false
+is_return Plain = false
+is_return Quoted = false
+is_return Quote = false
+
+abbrev pub Fields : Type 0
+Fields = List (List ℕ)
+
+abbrev pub Answer : Type 0
+Answer = Result (List Fields) Error
+
+-- What the end of the text means at each place.
+abbrev pub at_end : Place → ℕ → List Fields → Fields → List ℕ → Answer
+at_end Record _ records _ _ = Ok records
+at_end Return _ records _ _ = Ok records
+at_end Field _ records row field = Ok (records ++ [ row ++ [ field ] ])
+at_end Plain _ records row field = Ok (records ++ [ row ++ [ field ] ])
+at_end Quote _ records row field = Ok (records ++ [ row ++ [ field ] ])
+at_end Quoted opened _ _ _ = Err (QuoteNotClosed opened)
+
+-- Reading the rest of a text. `at` is the index of the next byte and `opened` that of the last opening quote;
+-- `records`, `row` and `field` hold what was read before.
+abbrev pub go : ℕ → Place → ℕ → ℕ → List Fields → Fields → List ℕ → List ℕ → Answer
+go _ place _ opened records row field [] = at_end place opened records row field
+go comma Quoted at opened records row field (c ∷ rest) =
+    cond (eqb c 34)
+      (go comma Quote (at + 1) opened records row field rest)
+      (go comma Quoted (at + 1) opened records row (field ++ [ c ]) rest)
+go comma Quote at opened records row field (c ∷ rest) =
+    cond (eqb c 34)
+      (go comma Quoted (at + 1) opened records row (field ++ [ 34 ]) rest)
+      (cond (eqb c comma)
+        (go comma Field (at + 1) opened records (row ++ [ field ]) [] rest)
+        (cond (eqb c 13)
+          (go comma Return (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+          (cond (eqb c 10)
+            (go comma Record (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+            (Err (TextAfterQuote at)))))
+go comma Plain at opened records row field (c ∷ rest) =
+    cond (eqb c 34)
+      (Err (QuoteInField at))
+      (cond (eqb c comma)
+        (go comma Field (at + 1) opened records (row ++ [ field ]) [] rest)
+        (cond (eqb c 13)
+          (go comma Return (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+          (cond (eqb c 10)
+            (go comma Record (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+            (go comma Plain (at + 1) opened records row (field ++ [ c ]) rest))))
+go comma Record at opened records row field (c ∷ rest) =
+    cond (eqb c 34)
+      (go comma Quoted (at + 1) at records row field rest)
+      (cond (eqb c comma)
+        (go comma Field (at + 1) opened records (row ++ [ field ]) [] rest)
+        (cond (eqb c 13)
+          (go comma Return (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+          (cond (eqb c 10)
+            (go comma Record (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+            (go comma Plain (at + 1) opened records row (field ++ [ c ]) rest))))
+go comma Field at opened records row field (c ∷ rest) =
+    cond (eqb c 34)
+      (go comma Quoted (at + 1) at records row field rest)
+      (cond (eqb c comma)
+        (go comma Field (at + 1) opened records (row ++ [ field ]) [] rest)
+        (cond (eqb c 13)
+          (go comma Return (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+          (cond (eqb c 10)
+            (go comma Record (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+            (go comma Plain (at + 1) opened records row (field ++ [ c ]) rest))))
+go comma Return at opened records row field (c ∷ rest) =
+    cond (eqb c 34)
+      (go comma Quoted (at + 1) at records row field rest)
+      (cond (eqb c comma)
+        (go comma Field (at + 1) opened records (row ++ [ field ]) [] rest)
+        (cond (eqb c 13)
+          (go comma Return (at + 1) opened (records ++ [ row ++ [ field ] ]) [] [] rest)
+          (cond (eqb c 10)
+            (go comma Record (at + 1) opened records row field rest)
+            (go comma Plain (at + 1) opened records row (field ++ [ c ]) rest))))
+
+abbrev pub read : Separator → List ℕ → Answer
+read separator text = go (byte_of separator) Record 0 0 [] [] [] text
+
+-- Writing. A field stands in quotes if it has a separator, a quote or the end of a line, and each quote in it is
+-- doubled.
+abbrev pub is_special : ℕ → List ℕ → Bool
+is_special _ [] = false
+is_special comma (c ∷ rest) = ((eqb c comma || eqb c 34) || (eqb c 13 || eqb c 10)) || is_special comma rest
+
+abbrev pub doubled : List ℕ → List ℕ
+doubled [] = []
+doubled (c ∷ rest) = cond (eqb c 34) [ 34, 34 ] [ c ] ++ doubled rest
+
+abbrev pub field : ℕ → List ℕ → List ℕ
+field comma bytes = cond (is_special comma bytes) ([ 34 ] ++ doubled bytes ++ [ 34 ]) bytes
+
+abbrev pub more_fields : ℕ → Fields → List ℕ
+more_fields _ [] = []
+more_fields comma (f ∷ rest) = [ comma ] ++ field comma f ++ more_fields comma rest
+
+abbrev pub fields : ℕ → Fields → List ℕ
+fields _ [] = []
+fields comma (f ∷ rest) = field comma f ++ more_fields comma rest
+
+abbrev pub row : ℕ → Fields → List ℕ
+row comma all = fields comma all ++ [ 13, 10 ]
+
+abbrev pub rows : ℕ → List Fields → List ℕ
+rows _ [] = []
+rows comma (r ∷ rest) = row comma r ++ rows comma rest
+
+abbrev pub write : Separator → List Fields → List ℕ
+write separator records = rows (byte_of separator) records
+
+abbrev pub has_a_field : Fields → Bool
+has_a_field [] = false
+has_a_field (_ ∷ _) = true
+
+abbrev pub each_has_a_field : List Fields → Bool
+each_has_a_field [] = true
+each_has_a_field (r ∷ rest) = has_a_field r && each_has_a_field rest

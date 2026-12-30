@@ -1,0 +1,106 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Examples
+pub mod Closest
+pub mod Least
+pub mod Table
+
+from Rattle.levenshtein.crate.needs use
+    closest-returns-clause-is_closest-goal, distance-returns-clause-enough-goal, distance-returns-clause-least-goal,
+    between-loop-at-preserved-goal, next_row-in_bounds-row-goal, next_row-loop-at-init-goal,
+    next_row-loop-at-preserved-goal, next_row-overflow_add-right-then-first-other-goal
+from Rattle.levenshtein.crate.proofs.Closest use is_closest
+from Rattle.levenshtein.crate.proofs.Least use enough, never_fewer
+from Rattle.levenshtein.crate.proofs.Table use
+    at_mixed, at_row, distance_fits, first_write, length-row, next_distance, next_write, same_value
+from Rattle.levenshtein.specs use Becomes, IsClosest, characters, closest, distance, distances, mixed, row
+from native.List use drop_of_length-le, length-drop
+from Rattle.alloc.specs.Lemmas.Collecting use with_iterators
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use Some, [], drop, inl, inr, length, ◌+◌, ◌∷◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_iterators, append-nil, append_assoc)
+
+pub next_row-in_bounds-row {𝓁} : next_row-in_bounds-row-goal {𝓁}
+next_row-in_bounds-row known =
+    rw (known.requires, known.len-at.ensures.value)
+      (omega (length-row known.args.rest.now known.args.other.now))
+
+pub next_row-loop-at-init {𝓁} : next_row-loop-at-init-goal {𝓁}
+next_row-loop-at-init known =
+    let end : known.len-at.result ≡ length known.args.other.now = known.len-at.ensures.value in
+    let last : Some known.element-row.value ≡ Some (distance known.args.rest.now (drop known.len-at.result known.args.other.now)) =
+        sym known.element-row.is
+          ∙ ap (λ l. get_elem? l known.len-at.result) known.requires
+          ∙ at_row known.args.rest.now known.args.other.now known.len-at.result omega in
+    let none : drop known.len-at.result known.args.other.now ≡ [] = drop_of_length-le known.args.other.now omega in
+    let one : known.right.result ≡ length known.args.rest.now + 1 = omega (known.len.ensures.value, known.right.is) in
+    (omega,
+      rw (known.requires, one, end) (first_write known.args.first known.args.rest.now known.args.other.now),
+      rw none omega,
+      same_value last)
+
+pub next_row-overflow_add-right-then-first-other {𝓁} : next_row-overflow_add-right-then-first-other-goal {𝓁}
+next_row-overflow_add-right-then-first-other known =
+    omega (known.loop-at.invariant, known.min.ensures.value, known.min-then-first-other.ensures.value,
+      distance_fits known.args.rest.now (drop known.loop-at.at known.args.other.now),
+      length-drop known.loop-at.at known.args.other.now, known.ranges.rest-length, known.ranges.other-length)
+
+pub next_row-loop-at-preserved {𝓁} : next_row-loop-at-preserved-goal {𝓁}
+next_row-loop-at-preserved known =
+    let (room, row_is, right_is, diagonal_is) = known.loop-at.invariant in
+    let x = known.args.first in
+    let a = known.args.rest.now in
+    let b = known.args.other.now in
+    let at = known.at.result in
+    let one : known.loop-at.at ≡ suc at = omega (known.at.is, known.loop-at-test.is) in
+    let here : get_elem? b at ≡ Some known.element-other.value = known.element-other.is in
+    let was : known.loop-at.row ≡ mixed x a b (suc at) = row_is ∙ ap (λ n. mixed x a b n) one in
+    let below : known.element-row-2.value ≡ distance a (drop at b) =
+        same_value (sym known.element-row-2.is ∙ ap (λ l. get_elem? l at) was ∙ at_mixed x a b at (at_bound b at here)) in
+    let right : known.loop-at.right ≡ distance (x ∷ a) (drop (suc at) b) =
+        right_is ∙ ap (λ n. distance (x ∷ a) (drop n b)) one in
+    let diagonal : known.loop-at.diagonal ≡ distance a (drop (suc at) b) =
+        diagonal_is ∙ ap (λ n. distance a (drop n b)) one in
+    let new : known.if-first-other.right ≡ distance (x ∷ a) (drop at b) =
+        rw (next_distance x a b at here)
+          (elim known.if-first-other.branch [
+            | inl way ↦ grind only (way.if-first-other.is, way.right-is, way.right-2.is, way.min.ensures.value,
+                way.min-then-first-other.ensures.value, below, right, diagonal)
+            | inr way ↦ grind only (way.if-first-other.is, way.right-is, diagonal)
+          ]) in
+    (omega (at_bound b at here),
+      rw (was, new) (next_write x a b at here),
+      new,
+      below)
+
+pub between-loop-at-preserved {𝓁} : between-loop-at-preserved-goal {𝓁}
+between-loop-at-preserved known =
+    (omega (at_bound known.args.one.now known.at.result known.element-one.is),
+      grind (drop_next known.args.one.now known.at.result known.element-one.is))
+
+pub distance-returns-clause-enough {𝓁} : distance-returns-clause-enough-goal {𝓁}
+distance-returns-clause-enough known =
+    let a = characters known.args.one.now in
+    let b = characters known.args.other.now in
+    let value : known.between.result ≡ distance a b = grind in
+    subst (λ n. Becomes n a b) (sym value) (enough a b)
+
+pub distance-returns-clause-least {𝓁} : distance-returns-clause-least-goal {𝓁}
+distance-returns-clause-least known edits becomes =
+    let a = characters known.args.one.now in
+    let b = characters known.args.other.now in
+    let value : known.between.result ≡ distance a b = grind in
+    omega (value, never_fewer edits a b becomes)
+
+pub closest-returns-clause-is_closest {𝓁} : closest-returns-clause-is_closest-goal {𝓁}
+closest-returns-clause-is_closest known =
+    let all = distances (characters known.args.word.now) known.args.choices.now in
+    let value : known.search.result ≡ closest known.args.limit all = grind in
+    subst (λ found. IsClosest known.args.limit all found) (sym value) (is_closest known.args.limit all)

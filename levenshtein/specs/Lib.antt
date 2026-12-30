@@ -1,0 +1,69 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, ltb, min, take, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌,
+    ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from Rattle.core.specs.Text.Characters use characters_of
+from RattleOwnership.References use RefValue
+
+abbrev pub characters : List ℕ → List ℕ
+characters = characters_of
+
+-- The Levenshtein distance. Equal first characters cost nothing; else one is replaced, left out or put in.
+abbrev pub distance : List ℕ → List ℕ → ℕ
+distance [] b = length b
+distance (x ∷ a) [] = suc (length a)
+distance (x ∷ a) (y ∷ b) =
+    cond (eqb x y) (distance a b) (1 + min (distance a b) (min (distance a (y ∷ b)) (distance (x ∷ a) b)))
+
+-- The distances of `a` to every end of a text, the whole one first.
+abbrev pub row : List ℕ → List ℕ → List ℕ
+row a [] = [ distance a [] ]
+row a (y ∷ b) = distance a (y ∷ b) ∷ row a b
+
+-- The row while it changes for one more character `x`: the old distances up to `at`, and from there on the new ones.
+abbrev pub mixed : ℕ → List ℕ → List ℕ → ℕ → List ℕ
+mixed x a b at = take at (row a b) ++ row (x ∷ a) (drop at b)
+
+-- ---- What the distance means
+
+-- One character is put in, left out or replaced.
+abbrev pub Edit : List ℕ → List ℕ → Type 0
+Edit a b =
+    (front back : List ℕ) × (x y : ℕ)
+      × (((a ≡ front ++ back) × (b ≡ front ++ x ∷ back))
+          ⊎ (((a ≡ front ++ x ∷ back) × (b ≡ front ++ back))
+            ⊎ ((a ≡ front ++ x ∷ back) × (b ≡ front ++ y ∷ back))))
+
+-- So many edits, one after the other, make `b` of `a`.
+abbrev pub Becomes : ℕ → List ℕ → List ℕ → Type 0
+Becomes zero a b = a ≡ b
+Becomes (suc n) a b = (next : List ℕ) × Edit a next × Becomes n next b
+
+-- ---- The closest of many
+
+abbrev pub distances : List ℕ → List (RefValue (List ℕ)) → List ℕ
+distances _ [] = []
+distances word (choice ∷ rest) = distance word (characters choice.now) ∷ distances word rest
+
+-- `result` is the first of the least distances, and that is at most `limit`; it is `None` if all are above.
+abbrev pub IsClosest : ℕ → List ℕ → Option ℕ → Type 0
+IsClosest limit all None = (j d : ℕ) → get_elem? all j ≡ Some d → limit < d
+IsClosest limit all (Some i) =
+    (least : ℕ) × (get_elem? all i ≡ Some least) × (least ≤ limit)
+      × ((j d : ℕ) → get_elem? all j ≡ Some d → (least ≤ d) × (j < i → least < d))
+
+-- The same as a function: `found` is the closest one so far and `least` its distance.
+abbrev pub is_closer : ℕ → Option ℕ → ℕ → ℕ → Bool
+is_closer limit None _ d = leb d limit
+is_closer _ (Some _) least d = ltb d least
+
+abbrev pub closest_from : ℕ → ℕ → Option ℕ → ℕ → List ℕ → Option ℕ
+closest_from _ _ found _ [] = found
+closest_from limit at found least (d ∷ rest) =
+    cond (is_closer limit found least d)
+      (closest_from limit (at + 1) (Some at) d rest)
+      (closest_from limit (at + 1) found least rest)
+
+abbrev pub closest : ℕ → List ℕ → Option ℕ
+closest limit all = closest_from limit 0 None 0 all

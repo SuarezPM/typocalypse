@@ -1,0 +1,9 @@
+biuld,build
+chekc,check
+porve,prove
+tset,test
+,
+publish,
+"say ""hi"" twice","say ""hi"", twice"
+größe,
+8 rows read back, 3 without a suggestion

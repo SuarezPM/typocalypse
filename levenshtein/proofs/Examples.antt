@@ -1,0 +1,23 @@
+-- Examples from the standard and from daily use, which the checker computes from the specification.
+from RattleGenerated.Prelude use None, Some, [], refl, ◌≡◌, ◌∷◌
+from Rattle.levenshtein.specs use closest, distance
+
+-- kitten and sitting
+kitten : distance [ 107, 105, 116, 116, 101, 110 ] [ 115, 105, 116, 116, 105, 110, 103 ] ≡ 3
+kitten = refl
+
+-- saturday and sunday
+saturday : distance [ 115, 97, 116, 117, 114, 100, 97, 121 ] [ 115, 117, 110, 100, 97, 121 ] ≡ 3
+saturday = refl
+
+-- ab and ba: a swap is two edits
+swapped : distance [ 97, 98 ] [ 98, 97 ] ≡ 2
+swapped = refl
+
+-- the first of two that are as close
+first_of_two : closest 2 [ 3, 1, 1 ] ≡ Some 1
+first_of_two = refl
+
+-- none within the limit
+too_far : closest 2 [ 3, 4 ] ≡ None
+too_far = refl

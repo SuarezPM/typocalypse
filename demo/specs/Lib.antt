@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌∷◌
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use suc, zero
+from Rattle.levenshtein.specs use characters, closest, distances
+
+-- The text at a place of a list of texts, or the empty one.
+abbrev pub text_at : List (RefValue (List ℕ)) → ℕ → List ℕ
+text_at [] _ = []
+text_at (t ∷ _) zero = t.now
+text_at (_ ∷ rest) (suc i) = text_at rest i
+
+abbrev pub suggestion : List (RefValue (List ℕ)) → Option ℕ → List ℕ
+suggestion _ None = []
+suggestion choices (Some i) = text_at choices i
+
+-- A row for each word: the word itself and the closest choice.
+abbrev pub rows : ℕ → List (RefValue (List ℕ)) → List (RefValue (List ℕ)) → List (List (List ℕ))
+rows _ _ [] = []
+rows limit choices (word ∷ rest) =
+    (word.now ∷ suggestion choices (closest limit (distances (characters word.now) choices)) ∷ [])
+      ∷ rows limit choices rest

@@ -1,0 +1,78 @@
+-- One row of the table: what stands in it, and what a write changes.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, Some, [], cond, drop, eqb, length, min, refl, take, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, set
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.levenshtein.specs use distance, mixed, row
+from native.List use drop_of_length-le, length-append, length-drop, length-take, take_of_length-le
+
+pub length-row : (a b : List ℕ) → length (row a b) ≡ length b + 1
+length-row a [] = refl
+length-row a (y ∷ b) = omega (length-row a b)
+
+pub at_row : (a b : List ℕ) (j : ℕ) → j ≤ length b → get_elem? (row a b) j ≡ Some (distance a (drop j b))
+at_row a [] zero _ = refl
+at_row a [] (suc j) no_room = absurd omega
+at_row a (y ∷ b) zero _ = refl
+at_row a (y ∷ b) (suc j) room = at_row a b j omega
+
+pub distance_fits : (a b : List ℕ) → distance a b ≤ length a + length b
+distance_fits [] b = omega
+distance_fits (x ∷ a) [] = omega
+distance_fits (x ∷ a) (y ∷ b) = grind (distance_fits a b)
+
+pub written : (table tail : List ℕ) (j v : ℕ) → j < length table
+    → set (take (suc j) table ++ tail) j v ≡ take j table ++ v ∷ tail
+written [] tail j v room = absurd omega
+written (t ∷ table) tail zero v _ = refl
+written (t ∷ table) tail (suc j) v room = ap (λ l. t ∷ l) (written table tail j v omega)
+
+pub at_front_of : (table tail : List ℕ) (j : ℕ) → j < length table
+    → get_elem? (take (suc j) table ++ tail) j ≡ get_elem? table j
+at_front_of [] tail j room = absurd omega
+at_front_of (t ∷ table) tail zero _ = refl
+at_front_of (t ∷ table) tail (suc j) room = at_front_of table tail j omega
+
+pub length-mixed : (x : ℕ) (a b : List ℕ) (at : ℕ) → at ≤ length b → length (mixed x a b at) ≡ length b + 1
+length-mixed x a b at room =
+    omega (length-append (take at (row a b)) (row (x ∷ a) (drop at b)), length-take at (row a b), length-row a b,
+      length-row (x ∷ a) (drop at b), length-drop at b)
+
+pub at_mixed : (x : ℕ) (a b : List ℕ) (at : ℕ) → at < length b
+    → get_elem? (mixed x a b (suc at)) at ≡ Some (distance a (drop at b))
+at_mixed x a b at room =
+    at_front_of (row a b) (row (x ∷ a) (drop (suc at) b)) at (omega (length-row a b)) ∙ at_row a b at omega
+
+pub first_write : (x : ℕ) (a b : List ℕ) → set (row a b) (length b) (length a + 1) ≡ mixed x a b (length b)
+first_write x a b =
+    let all : length (row a b) ≤ suc (length b) = omega (length-row a b) in
+    let whole : take (suc (length b)) (row a b) ++ [] ≡ row a b =
+        append-nil (take (suc (length b)) (row a b)) ∙ take_of_length-le (row a b) all in
+    let none : drop (length b) b ≡ [] = drop_of_length-le b omega in
+    let new : row (x ∷ a) (drop (length b) b) ≡ [ length a + 1 ] = rw none (ap (λ n. [ n ]) omega) in
+    subst (λ l. set l (length b) (length a + 1) ≡ mixed x a b (length b)) whole
+      (written (row a b) [] (length b) (length a + 1) (omega (length-row a b))
+        ∙ ap (λ l. take (length b) (row a b) ++ l) (sym new))
+
+pub next_write : (x : ℕ) (a b : List ℕ) (at : ℕ) {y : ℕ} → get_elem? b at ≡ Some y
+    → set (mixed x a b (suc at)) at (distance (x ∷ a) (drop at b)) ≡ mixed x a b at
+next_write x a b at {y} here =
+    let new : row (x ∷ a) (drop at b) ≡ distance (x ∷ a) (drop at b) ∷ row (x ∷ a) (drop (suc at) b) =
+        rw (drop_at b at here) refl in
+    written (row a b) (row (x ∷ a) (drop (suc at) b)) at (distance (x ∷ a) (drop at b))
+        (omega (at_bound b at here, length-row a b))
+      ∙ ap (λ l. take at (row a b) ++ l) (sym new)
+
+pub next_distance : (x : ℕ) (a b : List ℕ) (at : ℕ) {y : ℕ} → get_elem? b at ≡ Some y
+    → distance (x ∷ a) (drop at b)
+      ≡ cond (eqb x y) (distance a (drop (suc at) b))
+          (1 + min (distance a (drop (suc at) b))
+            (min (distance a (drop at b)) (distance (x ∷ a) (drop (suc at) b))))
+next_distance x a b at here = rw (drop_at b at here) refl
+
+pub same_value : {a b : ℕ} → Some a ≡ Some b → a ≡ b
+same_value e = cc

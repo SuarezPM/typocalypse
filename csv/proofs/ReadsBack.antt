@@ -1,0 +1,127 @@
+-- What `write` gives, `read` gives back. Each lemma follows the reader over one part of the text; where it stands and
+-- where the last quote opened make no difference, so the lemmas hold for all of both.
+from RattleGenerated.Prelude use Bool, List, Ok, [], false, inl, inr, refl, true, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use subst, sym
+from Rattle.csv.types use Comma, Field, Pipe, Place, Plain, Quote, Quoted, Record, Return, Semicolon, Separator, Tab
+from Rattle.csv.specs use
+    Answer, Fields, byte_of, doubled, each_has_a_field, field, go, is_special, more_fields, read, rows, write
+
+abbrev pub Apart : ℕ → Type 0
+Apart comma = (comma ≢ 34) × (comma ≢ 13) × (comma ≢ 10)
+
+pub apart : (separator : Separator) → Apart (byte_of separator)
+apart Comma = (omega, omega, omega)
+apart Semicolon = (omega, omega, omega)
+apart Tab = (omega, omega, omega)
+apart Pipe = (omega, omega, omega)
+
+-- The places where the next separator or line end closes a field.
+abbrev pub closes : Place → Bool
+closes Record = true
+closes Field = true
+closes Plain = true
+closes Quote = true
+closes Quoted = false
+closes Return = false
+
+pub over_plain : (comma : ℕ) (rs : List Fields) (r : Fields) (g f t : List ℕ) (x : Answer)
+    → is_special comma f ≡ false
+    → ((at o : ℕ) → go comma Plain at o rs r (g ++ f) t ≡ x)
+    → (at o : ℕ) → go comma Plain at o rs r g (f ++ t) ≡ x
+over_plain comma rs r g [] t x _ next at o = rw (sym (append-nil g)) (next at o)
+over_plain comma rs r g (c ∷ f) t x plain next at o =
+    let later : go comma Plain (at + 1) o rs r (g ++ [ c ]) (f ++ t) ≡ x =
+        over_plain comma rs r (g ++ [ c ]) f t x grind (λ at' o'. rw (append_assoc g [ c ] f) (next at' o')) (at + 1) o in
+    grind only (later, plain)
+
+pub over_quoted : (comma : ℕ) (rs : List Fields) (r : Fields) (g f t : List ℕ) (x : Answer)
+    → ((at o : ℕ) → go comma Quote at o rs r (g ++ f) t ≡ x)
+    → (at o : ℕ) → go comma Quoted at o rs r g (doubled f ++ 34 ∷ t) ≡ x
+over_quoted comma rs r g [] t x next at o = rw (sym (append-nil g)) (next (at + 1) o)
+over_quoted comma rs r g (c ∷ f) t x next at o =
+    let later : (a : ℕ) → go comma Quoted a o rs r (g ++ [ c ]) (doubled f ++ 34 ∷ t) ≡ x =
+        λ a. over_quoted comma rs r (g ++ [ c ]) f t x (λ at' o'. rw (append_assoc g [ c ] f) (next at' o')) a o in
+    grind only (later (at + 1), later (at + 1 + 1))
+
+pub over_field : (comma : ℕ) (rs : List Fields) (r : Fields) (f t : List ℕ) (x : Answer) (p : Place)
+    → (p ≡ Record) ⊎ (p ≡ Field)
+    → ((q : Place) → closes q ≡ true → (at o : ℕ) → go comma q at o rs r f t ≡ x)
+    → (at o : ℕ) → go comma p at o rs r [] (field comma f ++ t) ≡ x
+over_field comma rs r [] t x p starts next at o = next p grind at o
+over_field comma rs r (c ∷ f) t x p starts next at o = split (is_special comma (c ∷ f)) refl
+  where
+    split : (b : Bool) → is_special comma (c ∷ f) ≡ b → go comma p at o rs r [] (field comma (c ∷ f) ++ t) ≡ x
+    split true special =
+        let same : field comma (c ∷ f) ++ t ≡ 34 ∷ (doubled (c ∷ f) ++ 34 ∷ t) =
+            grind only (special, append_assoc (doubled (c ∷ f)) [ 34 ] t) in
+        let inside : go comma Quoted (at + 1) at rs r [] (doubled (c ∷ f) ++ 34 ∷ t) ≡ x =
+            over_quoted comma rs r [] (c ∷ f) t x (next Quote refl) (at + 1) at in
+        subst (λ text. go comma p at o rs r [] text ≡ x) (sym same)
+          (elim starts [ inl e ↦ rw e inside | inr e ↦ rw e inside ])
+    split false plain =
+        let same : field comma (c ∷ f) ++ t ≡ c ∷ (f ++ t) = grind only (plain) in
+        let inside : go comma Plain (at + 1) o rs r [ c ] (f ++ t) ≡ x =
+            over_plain comma rs r [ c ] f t x grind (next Plain refl) (at + 1) o in
+        subst (λ text. go comma p at o rs r [] text ≡ x) (sym same)
+          (elim starts [ inl e ↦ grind only (e, plain, inside) | inr e ↦ grind only (e, plain, inside) ])
+
+pub over_more : (comma : ℕ) (rs : List Fields) (r : Fields) (f : List ℕ) (fs : Fields) (t : List ℕ) (x : Answer)
+    → Apart comma
+    → ((at o : ℕ) → go comma Record at o (rs ++ [ r ++ [ f ] ++ fs ]) [] [] t ≡ x)
+    → (q : Place) → closes q ≡ true → (at o : ℕ)
+    → go comma q at o rs r f (more_fields comma fs ++ 13 ∷ 10 ∷ t) ≡ x
+over_more comma rs r f [] t x apart next q closed at o =
+    let after : go comma Record (at + 1 + 1) o (rs ++ [ r ++ [ f ] ]) [] [] t ≡ x =
+        rw (sym (append-nil (r ++ [ f ]))) (next (at + 1 + 1) o) in
+    one q closed after
+  where
+    one : (q : Place) → closes q ≡ true
+        → go comma Record (at + 1 + 1) o (rs ++ [ r ++ [ f ] ]) [] [] t ≡ x
+        → go comma q at o rs r f (13 ∷ 10 ∷ t) ≡ x
+    one Record _ after = grind only (after, apart)
+    one Field _ after = grind only (after, apart)
+    one Plain _ after = grind only (after, apart)
+    one Quote _ after = grind only (after, apart)
+    one Quoted closed _ = absurd grind
+    one Return closed _ = absurd grind
+over_more comma rs r f (f' ∷ fs) t x apart next q closed at o =
+    let later : go comma Field (at + 1) o rs (r ++ [ f ]) [] (field comma f' ++ (more_fields comma fs ++ 13 ∷ 10 ∷ t))
+            ≡ x =
+        over_field comma rs (r ++ [ f ]) f' (more_fields comma fs ++ 13 ∷ 10 ∷ t) x Field (inr refl)
+          (over_more comma rs (r ++ [ f ]) f' fs t x apart
+            (λ a b. rw (append_assoc (r ++ [ f ]) [ f' ] fs) (next a b)))
+          (at + 1) o in
+    subst (λ text. go comma q at o rs r f (comma ∷ text) ≡ x)
+      (sym (append_assoc (field comma f') (more_fields comma fs) (13 ∷ 10 ∷ t)))
+      (one q closed (field comma f' ++ (more_fields comma fs ++ 13 ∷ 10 ∷ t)) later)
+  where
+    one : (q : Place) → closes q ≡ true → (text : List ℕ)
+        → go comma Field (at + 1) o rs (r ++ [ f ]) [] text ≡ x
+        → go comma q at o rs r f (comma ∷ text) ≡ x
+    one Record _ _ after = grind only (after, apart)
+    one Field _ _ after = grind only (after, apart)
+    one Plain _ _ after = grind only (after, apart)
+    one Quote _ _ after = grind only (after, apart)
+    one Quoted closed _ _ = absurd grind
+    one Return closed _ _ = absurd grind
+
+pub over_rows : (comma : ℕ) (rs all : List Fields) → Apart comma → each_has_a_field all ≡ true
+    → (at o : ℕ) → go comma Record at o rs [] [] (rows comma all) ≡ Ok (rs ++ all)
+over_rows comma rs [] apart full at o = rw (append-nil rs) refl
+over_rows comma rs ([] ∷ rest) apart full at o = absurd grind
+over_rows comma rs ((f ∷ fs) ∷ rest) apart full at o =
+    let same : rows comma ((f ∷ fs) ∷ rest)
+            ≡ field comma f ++ (more_fields comma fs ++ 13 ∷ 10 ∷ rows comma rest) =
+        simp (append_assoc) in
+    subst (λ text. go comma Record at o rs [] [] text ≡ Ok (rs ++ (f ∷ fs) ∷ rest)) (sym same)
+      (over_field comma rs [] f (more_fields comma fs ++ 13 ∷ 10 ∷ rows comma rest) (Ok (rs ++ (f ∷ fs) ∷ rest))
+        Record (inl refl)
+        (over_more comma rs [] f fs (rows comma rest) (Ok (rs ++ (f ∷ fs) ∷ rest)) apart
+          (λ a b. rw (sym (append_assoc rs [ f ∷ fs ] rest))
+            (over_rows comma (rs ++ [ f ∷ fs ]) rest apart grind a b)))
+        at o)
+
+pub reads_back : (separator : Separator) (all : List Fields) → each_has_a_field all ≡ true
+    → read separator (write separator all) ≡ Ok all
+reads_back separator all full = over_rows (byte_of separator) [] all (apart separator) full 0 0

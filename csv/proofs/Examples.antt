@@ -1,0 +1,36 @@
+-- Examples from the standard and from daily use, which the checker computes from the specification.
+from RattleGenerated.Prelude use Err, Ok, [], refl, ◌≡◌, ◌∷◌
+from Rattle.csv.specs use read, write
+from Rattle.csv.types use Comma, QuoteInField, QuoteNotClosed, Semicolon, TextAfterQuote
+
+-- aaa,bbb,ccc CRLF zzz,yyy,xxx: section 2, rule 2 of the RFC
+two_records : read Comma [ 97, 97, 97, 44, 98, 98, 98, 44, 99, 99, 99, 13, 10, 122, 122, 122, 44, 121, 121, 121, 44, 120, 120, 120 ] ≡ Ok [ [ [ 97, 97, 97 ], [ 98, 98, 98 ], [ 99, 99, 99 ] ], [ [ 122, 122, 122 ], [ 121, 121, 121 ], [ 120, 120, 120 ] ] ]
+two_records = refl
+
+-- "aaa","b CRLF bb","ccc": rule 6
+line_in_quotes : read Comma [ 34, 97, 97, 97, 34, 44, 34, 98, 13, 10, 98, 98, 34, 44, 34, 99, 99, 99, 34 ] ≡ Ok [ [ [ 97, 97, 97 ], [ 98, 13, 10, 98, 98 ], [ 99, 99, 99 ] ] ]
+line_in_quotes = refl
+
+-- "aaa","b""bb","ccc": rule 7
+doubled_quote : read Comma [ 34, 97, 97, 97, 34, 44, 34, 98, 34, 34, 98, 98, 34, 44, 34, 99, 99, 99, 34 ] ≡ Ok [ [ [ 97, 97, 97 ], [ 98, 34, 98, 98 ], [ 99, 99, 99 ] ] ]
+doubled_quote = refl
+
+-- 1,5;2
+semicolons : read Semicolon [ 49, 44, 53, 59, 50 ] ≡ Ok [ [ [ 49, 44, 53 ], [ 50 ] ] ]
+semicolons = refl
+
+-- a"b
+stray_quote : read Comma [ 97, 34, 98 ] ≡ Err (QuoteInField 1)
+stray_quote = refl
+
+-- "a"b
+after_quote : read Comma [ 34, 97, 34, 98 ] ≡ Err (TextAfterQuote 3)
+after_quote = refl
+
+-- a,"b
+not_closed : read Comma [ 97, 44, 34, 98 ] ≡ Err (QuoteNotClosed 2)
+not_closed = refl
+
+-- a, b"c and nothing
+written : write Comma [ [ [ 97, 44 ], [ 98, 34, 99 ], [] ] ] ≡ [ 34, 97, 44, 34, 44, 34, 98, 34, 34, 99, 34, 44, 13, 10 ]
+written = refl

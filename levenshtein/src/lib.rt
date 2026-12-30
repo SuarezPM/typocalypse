@@ -1,0 +1,103 @@
+//! How far two texts are apart, and which of many is the closest: the "did you mean ...?" of a command line.
+#![targets("x86_64-linux")]
+#![total]
+
+fn characters(text: &str) -> Vec<char>
+    ensures { result ≡ specs.characters text.now }
+{
+    text.chars().collect()
+}
+
+/// The distances from the empty text to each end of `other`: its length, and down to 0.
+fn first_row(other: &[char]) -> Vec<usize>
+    ensures { result ≡ specs.row [] other.now }
+{
+    let mut row = Vec::new();
+    let mut left = other.len();
+    for _ in other {
+        row.push(left);
+        left -= 1;
+    }
+    row.push(left);
+    row
+}
+
+/// From the distances of a text to each end of `other`, those of the text with one more character in front.
+fn next_row(row: &mut [usize], first: char, rest: &[char], other: &[char])
+    requires { row.old ≡ specs.row rest.now other.now }
+    ensures { row.new ≡ specs.row (first ∷ rest.now) other.now }
+{
+    let mut at = other.len();
+    let mut diagonal = row[at];
+    let mut right = rest.len() + 1;
+    row[at] = right;
+    while at > 0 {
+        at -= 1;
+        let below = row[at];
+        if first != other[at] {
+            right = 1 + diagonal.min(below.min(right));
+        } else {
+            right = diagonal;
+        }
+        row[at] = right;
+        diagonal = below;
+    }
+}
+
+fn between(one: &[char], other: &[char]) -> usize
+    ensures { result ≡ specs.distance one.now other.now }
+{
+    let mut row = first_row(other);
+    let mut at = one.len();
+    while at > 0 {
+        at -= 1;
+        next_row(&mut row, one[at], &one[at + 1..], other);
+    }
+    row[0]
+}
+
+/// The least number of characters to put in, leave out or replace that makes one text of the other.
+///
+/// This is the Levenshtein distance. A character is a Unicode scalar value.
+pub fn distance(one: &str, other: &str) -> usize
+    ensures { result ≡ specs.distance (specs.characters one.now) (specs.characters other.now) }
+    ensures enough { specs.Becomes result (specs.characters one.now) (specs.characters other.now) }
+    ensures least {
+        (edits : ℕ) → specs.Becomes edits (specs.characters one.now) (specs.characters other.now) → result ≤ edits
+    }
+{
+    between(&characters(one), &characters(other))
+}
+
+fn search(word: &[char], choices: &[&str], limit: usize) -> Option<usize>
+    ensures { result ≡ specs.closest limit (specs.distances word.now choices.now) }
+{
+    let mut found = None;
+    let mut least = 0;
+    let mut at = 0;
+    for choice in choices {
+        let edits = between(word, &characters(choice));
+        let closer = match found {
+            None => edits <= limit,
+            Some(_) => edits < least,
+        };
+        if closer {
+            found = Some(at);
+            least = edits;
+        }
+        at += 1;
+    }
+    found
+}
+
+/// Which of the choices is the closest to the word, if one is at most `limit` edits away. The first wins a tie.
+pub fn closest(word: &str, choices: &[&str], limit: usize) -> Option<usize>
+    ensures {
+        result ≡ specs.closest limit (specs.distances (specs.characters word.now) choices.now)
+    }
+    ensures is_closest {
+        specs.IsClosest limit (specs.distances (specs.characters word.now) choices.now) result
+    }
+{
+    search(&characters(word), choices, limit)
+}
